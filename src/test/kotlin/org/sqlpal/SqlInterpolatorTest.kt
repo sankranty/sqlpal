@@ -11,8 +11,8 @@ import kotlin.test.assertSame
  * Unit tests for the [Sql] string interpolator.
  *
  * The interpolator's contract: `parts()` returns N strings, `params()` returns N-1 values.
- * `parts[0]` is the literal text before the first param, `parts[i]` is the text between
- * params[i-1] and params[i], and the last entry is the literal text after the final param.
+ * `parts[0]` is the literal text before the first param, `parts[ i ]` is the text between
+ * params[i-1] and params[ i ], and the last entry is the literal text after the final param.
  *
  * Tests construct these lists directly instead of relying on the Terpal compiler plugin,
  * to keep the unit isolated.
@@ -204,7 +204,7 @@ class SqlInterpolatorTest {
         assertEquals(listOf<Any?>("x", 1, 2), q.bindParams)
     }
 
-    @Test fun `empty collection after IN becomes IN (NULL) — matches nothing`() {
+    @Test fun `empty collection after IN becomes IN (NULL) - matches nothing`() {
         val q = interp(listOf("WHERE x IN ", ""), listOf(emptyList<Int>()))
         assertEquals("WHERE x IN (NULL)", q.sql)
         assertEquals(0, q.bindParams.size)
@@ -255,5 +255,18 @@ class SqlInterpolatorTest {
         val list: List<Int>? = null
         val wrapped = -list
         assertNull(wrapped)
+    }
+
+    @Test fun `unaryMinus wraps an empty Map with its value type`() {
+        val map = emptyMap<String, Long>()
+        val wrapped = assertNotNull(-map)
+
+        assertSame(map, wrapped.list)
+        assertEquals(Long::class, wrapped.componentType)
+    }
+
+    @Test fun `unaryMinus on null Map yields null`() {
+        val map: Map<String, Long>? = null
+        assertNull(-map)
     }
 }

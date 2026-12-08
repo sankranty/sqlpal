@@ -2,10 +2,6 @@ package org.sqlpal
 
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
-import org.sqlpal.AutoGen
-import org.sqlpal.Id
-import org.sqlpal.SqlIgnore
-import org.sqlpal.unaryMinus
 import org.sqlpal.query.insert
 import org.sqlpal.query.read
 import org.sqlpal.query.readOne
@@ -210,6 +206,33 @@ class SelectReadTest : H2TestBase() {
             rs.getInt("amount")
         }
         assertEquals(listOf(0, 1, 2), rows)
+    }
+
+    @Test fun `typed read with a capacity hint maps all rows in query order`() {
+        val first = Item(name = "a", amount = 2)
+        val second = Item(name = "b", amount = 1)
+        insert(first)
+        insert(second)
+
+        val rows = read<Item>(-"SELECT id, name, amount FROM item ORDER BY amount", capacity = 1)
+
+        assertEquals(listOf(second, first), rows)
+    }
+
+    @Test fun `select and callback read use the supplied connection`() {
+        ds.connection.use { con ->
+            con.autoCommit = false
+            try {
+                val item = Item(name = "uncommitted", amount = 4)
+                insert(item, con)
+
+                assertEquals(listOf(item), select(-"amount = ${4}", con, capacity = 1))
+                assertEquals(listOf(item.name), read(-"SELECT name FROM item", con) { it.getString(1) })
+                assertEquals(listOf(item.amount), read(-"SELECT amount FROM item", 1, con) { it.getInt(1) })
+            } finally {
+                con.rollback()
+            }
+        }
     }
 
     @Test fun `read with read-time mapping ignores selected column order`() {
