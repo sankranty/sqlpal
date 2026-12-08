@@ -2,23 +2,28 @@ package org.sqlpal
 
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
-import org.sqlpal.AutoGen
-import org.sqlpal.Id
-import org.sqlpal.SqlIgnore
-import org.sqlpal.unaryMinus
 import org.sqlpal.query.exec
+import org.sqlpal.query.execToOne
+import org.sqlpal.query.execToOneOrNull
 import org.sqlpal.query.execWithResult
 import org.sqlpal.query.execWithResults
 import org.sqlpal.query.insert
 import org.sqlpal.query.insertMany
 import org.sqlpal.query.readValue
+import org.sqlpal.query.readValues
 import org.sqlpal.query.select
+import java.sql.PreparedStatement
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BatchAndExecTest : H2TestBase() {
+
+    data class GeneratedItem(val id: Long)
 
     data class Item(
         @Id @AutoGen var id: Long? = null,
@@ -126,5 +131,55 @@ class BatchAndExecTest : H2TestBase() {
             autoGenColumns = arrayOf("id")
         )
         assertNull(result)
+    }
+
+    @Test fun `execToOne maps the generated identity to an object`() {
+        val name = "generated"
+        val result = execToOne<GeneratedItem>(-"INSERT INTO item (name, amount) VALUES ($name, ${7})")
+
+        assertEquals(result.id, readValue(-"SELECT id FROM item WHERE name = $name"))
+    }
+
+    @Test fun `execToOne throws and execToOneOrNull returns null when no rows are updated`() {
+        val query = -"UPDATE item SET amount = ${1} WHERE id = ${-1}"
+
+        assertNull(execToOneOrNull<GeneratedItem>(query))
+        assertFailsWith<IllegalArgumentException> { execToOne<GeneratedItem>(query) }
+    }
+
+    @Test fun `doBatch binds each item and returns a count for each execution`() {
+        val query = -"INSERT INTO item (name, amount) VALUES (?, ?)"
+        val items = listOf(Item(name = "a", amount = 9), Item(name = "b", amount = 3))
+
+        val counts = query.doBatch(null, items) { item, params ->
+            item as Item
+            params.add(item.name)
+            params.add(item.amount)
+        }
+
+        assertContentEquals(intArrayOf(1, 1), counts)
+        assertEquals(items.map { it.amount }, readValues(-"SELECT amount FROM item ORDER BY name"))
+    }
+
+    @Test fun `doAction binds parameters and closes the statement on the supplied connection`() {
+        val item = Item(name = "bound", amount = 42)
+        insert(item)
+        val name = item.name
+        val query = -"SELECT amount FROM item WHERE name = $name"
+
+        ds.connection.use { con ->
+            lateinit var statement: PreparedStatement
+            val amount = query.doAction(con) { prepared ->
+                statement = prepared
+                prepared.executeQuery().use { rows ->
+                    assertTrue(rows.next())
+                    rows.getInt(1)
+                }
+            }
+
+            assertEquals(42, amount)
+            assertTrue(statement.isClosed)
+            assertFalse(con.isClosed)
+        }
     }
 }
