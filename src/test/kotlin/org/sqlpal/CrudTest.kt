@@ -2,16 +2,13 @@ package org.sqlpal
 
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
-import org.sqlpal.AutoGen
-import org.sqlpal.Id
-import org.sqlpal.SqlIgnore
-import org.sqlpal.SqlName
 import org.sqlpal.query.*
-import org.sqlpal.unaryMinus
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class CrudTest : H2TestBase() {
 
@@ -102,6 +99,21 @@ class CrudTest : H2TestBase() {
 
     @Test fun `selectById throws IllegalArgumentException when not found`() {
         assertFailsWith<IllegalArgumentException> { selectById<Item>(999_999) }
+    }
+
+    @Test fun `exists with a predicate only matches qualifying rows`() {
+        insert(Item(name = "present", amount = 5))
+
+        assertTrue(exists<Item>(-"amount = ${5}"))
+        assertFalse(exists<Item>(-"amount = ${6}"))
+    }
+
+    @Test fun `exists with an entity checks its id`() {
+        val item = Item(name = "present")
+        insert(item)
+
+        assertTrue(exists(item.copy(name = "different")))
+        assertFalse(exists(item.copy(id = -1)))
     }
 
     // ---------- update ----------
