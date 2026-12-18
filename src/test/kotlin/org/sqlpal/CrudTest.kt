@@ -189,6 +189,44 @@ class CrudTest : H2TestBase() {
         assertEquals(1, select<Item>(-"name = $bumped").size)
     }
 
+    @Test fun `updateById writes only the selected property on the matching row`() {
+        val target = Item(name = "before", amount = 9)
+        val other = Item(name = "before", amount = 2)
+        insert(target)
+        insert(other)
+        val id = assertNotNull(target.id)
+
+        assertEquals(1, updateWhere(-"id = $id", Item::name to "after"))
+        assertEquals(0, updateWhere(-"id = ${-1}", Item::name to "missing"))
+        assertEquals(target.copy(name = "after"), selectById(id))
+        assertEquals(other, selectById(assertNotNull(other.id)))
+    }
+
+    @Test fun `update overloads apply their changes on the supplied connection`() {
+        val item = Item(name = "before", amount = 1)
+        insert(item)
+        val id = assertNotNull(item.id)
+
+        ds.connection.use { con ->
+            con.autoCommit = false
+            try {
+                assertEquals(1, update(item.copy(amount = 2), con))
+                assertEquals(2, selectById<Item>(id, con).amount)
+
+                assertEquals(1, update(item.copy(name = "selected", amount = 3), con) { only(::name) })
+                assertEquals(item.copy(name = "selected", amount = 2), selectById(id, con))
+
+                assertEquals(1, updateWhere(-"id = $id", con, Item::name to "by id"))
+                assertEquals(1, updateWhere(-"amount = ${2}", con, Item::amount to 4))
+                assertEquals(item.copy(name = "by id", amount = 4), selectById(id, con))
+            } finally {
+                con.rollback()
+            }
+        }
+
+        assertEquals(item, selectById(id))
+    }
+
     // ---------- delete ----------
 
     @Test fun `delete by entity removes the row`() {
