@@ -19,6 +19,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class BatchAndExecTest : H2TestBase() {
@@ -73,6 +74,22 @@ class BatchAndExecTest : H2TestBase() {
         val rows = select<Item>(-"1=1 ORDER BY id")
         assertEquals(listOf("x", "y"), rows.map { it.name })
         assertEquals(listOf(7, 8), rows.map { it.amount })
+    }
+
+    @Test fun `insertMany rolls back with its supplied transaction`() {
+        val items = listOf(Item(name = "a", amount = 7), Item(name = "b", amount = 8))
+        val failure = IllegalStateException("cancel batch")
+
+        val thrown = assertFailsWith<IllegalStateException> {
+            transaction { con ->
+                assertEquals(2, insertMany(items, con))
+                assertEquals(listOf(7, 8), readValues(-"SELECT amount FROM item ORDER BY amount", con))
+                throw failure
+            }
+        }
+
+        assertSame(failure, thrown)
+        assertEquals(emptyList(), readValues<Int>(-"SELECT amount FROM item"))
     }
 
     // ---------- exec ----------
