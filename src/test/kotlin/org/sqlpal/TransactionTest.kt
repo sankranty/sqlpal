@@ -11,6 +11,7 @@ import org.sqlpal.query.select
 import org.sqlpal.transaction
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class TransactionTest : H2TestBase() {
@@ -85,6 +86,25 @@ class TransactionTest : H2TestBase() {
             }
         }
         assertEquals(2, select<Account>(-"1=1").size)
+    }
+
+    @Test fun `a failed nested transaction rolls back its work and the outer transaction continues`() {
+        val failure = IllegalStateException("inner transaction failed")
+        transaction { outer ->
+            insert(Account(balance = 1), outer)
+
+            val thrown = assertFailsWith<IllegalStateException> {
+                transaction(outer) { inner ->
+                    insert(Account(balance = 2), inner)
+                    throw failure
+                }
+            }
+            assertSame(failure, thrown)
+
+            insert(Account(balance = 3), outer)
+        }
+
+        assertEquals(listOf(1, 3), select<Account>(-"1=1 ORDER BY balance").map { it.balance })
     }
 
     @Test fun `transaction returns the block result`() {

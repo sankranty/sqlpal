@@ -12,6 +12,7 @@ import org.sqlpal.query.readValues
 import org.sqlpal.query.select
 import org.sqlpal.query.selectOne
 import org.sqlpal.query.selectOneOrNull
+import java.sql.SQLException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
@@ -24,6 +25,8 @@ class SelectReadTest : H2TestBase() {
         var name: String = "",
         var amount: Int = 0,
     )
+
+    data class ItemSummary(val displayName: String, val amount: Int = 0)
 
     /** Demonstrates optional ctor params (excluded when includeOptional=false). */
     data class WithOptional(
@@ -83,6 +86,25 @@ class SelectReadTest : H2TestBase() {
         val wanted = listOf(1, 3)
         val rows = select<Item>(-"amount IN $wanted ORDER BY amount")
         assertEquals(listOf(1, 3), rows.map { it.amount })
+    }
+
+    @Test fun `NOT IN with a collection excludes matching values`() {
+        listOf(1, 2, 3, 4).forEach { insert(Item(amount = it)) }
+        val excluded = listOf(1, 3)
+
+        val rows = select<Item>(-"amount NOT IN $excluded ORDER BY amount")
+
+        assertEquals(listOf(2, 4), rows.map { it.amount })
+    }
+
+    @Test fun `case-insensitive LIKE treats wildcard characters in the search as literal text`() {
+        val literalMatch = Item(name = "Sale 50%_OFF")
+        insert(literalMatch)
+        insert(Item(name = "Sale 50XYoff"))
+        insert(Item(name = "Sale 50%-off"))
+        val condition = "name" includesIgnoreCase "50%_off"
+
+        assertEquals(listOf(literalMatch), select(-"$condition"))
     }
 
     @Test fun `IN with an empty collection matches nothing (B1)`() {
@@ -186,6 +208,24 @@ class SelectReadTest : H2TestBase() {
         assertEquals(7, row.amount)
     }
 
+    @Test fun `readOne maps a quoted alias and defaults omitted constructor parameters`() {
+        insert(Item(name = "projected", amount = 7))
+
+        val summary = readOne<ItemSummary>(-"""SELECT name AS "Display Name" FROM item""")
+
+        assertEquals(ItemSummary("projected", amount = 0), summary)
+    }
+
+    @Test fun `readOne reports a required constructor parameter missing from the projection`() {
+        insert(Item(name = "projected", amount = 7))
+
+        val error = assertFailsWith<SQLException> {
+            readOne<ItemSummary>(-"SELECT amount FROM item")
+        }
+
+        assertTrue(error.message.orEmpty().contains("displayName"))
+    }
+
     @Test fun `readOneOrNull returns null for empty result`() {
         assertNull(readOneOrNull<Item>(-"SELECT id, name, amount FROM item WHERE 1=0"))
     }
@@ -249,7 +289,7 @@ class SelectReadTest : H2TestBase() {
         ds.connection.use { c ->
             c.createStatement().use { it.execute("INSERT INTO item (name, amount) VALUES ('n', NULL)") }
         }
-        val ex = assertFailsWith<java.sql.SQLException> {
+        val ex = assertFailsWith<SQLException> {
             read<Item>(-"SELECT id, name, amount FROM item")
         }
         assertTrue(ex.message!!.contains("NULL"), "expected SQLException to mention NULL, got: ${ex.message}")
